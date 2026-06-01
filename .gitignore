@@ -1,0 +1,17 @@
+.DS_Store
+__pycache__/
+*.pyc
+*.log
+logs/
+.streamlit/secrets.toml
+.env
+.venv/
+venv/
+
+# Excel temporary files
+.~*
+~$*
+
+# Keep bundled demo workbooks, but avoid accidentally committing real daily exports.
+20*_自提货占比&商家占比*.xlsx
+uploads/

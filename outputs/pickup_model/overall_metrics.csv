@@ -1,0 +1,2 @@
+mae,rmse,wmape,mape,alpha,model_variant,merchant_features_used,feature_count,train_start,train_end,test_start,test_end
+49.55738137582114,180.29724143720117,0.19199219910219964,0.27555994598733585,0.1,baseline,False,79,2025-01-01,2025-02-16,2025-02-17,2025-02-23
