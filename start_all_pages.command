@@ -65,8 +65,8 @@ open "http://127.0.0.1:8503"
 
 echo
 echo "All pages started:"
-echo "自提货预测/每日操作台:     http://127.0.0.1:8502"
-echo "自提货 Dashboard:          http://127.0.0.1:8503"
+echo "Self-pickup forecast console:     http://127.0.0.1:8502"
+echo "Self-pickup dashboard:          http://127.0.0.1:8503"
 echo
 echo "Logs are saved in:"
 echo "$LOG_DIR"

@@ -75,10 +75,10 @@ def extract_report_date(text: str) -> str | None:
 
 def find_latest_source_file() -> Path | None:
     candidates = []
-    for path in BASE_DIR.glob("*自提货占比*商家占比*.xlsx"):
+    for path in BASE_DIR.glob("*self_pickup_merchant_share*.xlsx"):
         if path.name.startswith(".~"):
             continue
-        if path.name in {"整理后_自提货与商家占比.xlsx", "商家占比_整理结果.xlsx"}:
+        if path.name in {"cleaned_pickup_merchant_share.xlsx", "merchant_share_cleaned.xlsx"}:
             continue
         report_date = extract_report_date(path.name)
         if report_date:
@@ -98,10 +98,10 @@ def import_module_from_file(module_name: str, file_path: Path):
     return module
 
 
-def run_pickup整理(source_file: Path | None) -> None:
-    pickup = import_module_from_file("pickup整理", BASE_DIR / "Pick up.py")
+def run_pickup_cleaning(source_file: Path | None) -> None:
+    pickup = import_module_from_file("pickup_cleaning", BASE_DIR / "pickup_cleaning.py")
     if source_file is None:
-        print("No raw source Excel found. Using existing整理后 workbook.")
+        print("No raw source Excel found. Using existing cleaned workbook.")
         return
     pickup.EXCEL_PATH = str(source_file)
     print(f"Source: {source_file.name}")
@@ -190,7 +190,7 @@ def atl_local_features(self_pickup_merchant: pd.DataFrame) -> pd.DataFrame:
 
 
 def build_merchant_features() -> tuple[pd.DataFrame, pd.DataFrame]:
-    workbook = BASE_DIR / "整理后_自提货与商家占比.xlsx"
+    workbook = BASE_DIR / "cleaned_pickup_merchant_share.xlsx"
     region_merchant = pd.read_excel(workbook, sheet_name="region_merchant_share")
     atl_merchant = pd.read_excel(workbook, sheet_name="atl_merchant_share")
     self_pickup_merchant = pd.read_excel(workbook, sheet_name="self_pickup_merchant_share")
@@ -753,8 +753,8 @@ def train_and_backtest(frame: pd.DataFrame, include_merchant: bool) -> dict[str,
 
 
 def run_forecast_model() -> None:
-    summary = pd.read_excel(BASE_DIR / "整理后_自提货与商家占比.xlsx", sheet_name="self_pickup_summary")
-    region = pd.read_excel(BASE_DIR / "整理后_自提货与商家占比.xlsx", sheet_name="self_pickup_region_share")
+    summary = pd.read_excel(BASE_DIR / "cleaned_pickup_merchant_share.xlsx", sheet_name="self_pickup_summary")
+    region = pd.read_excel(BASE_DIR / "cleaned_pickup_merchant_share.xlsx", sheet_name="self_pickup_region_share")
     summary["report_date"] = pd.to_datetime(summary["report_date"])
     region["report_date"] = pd.to_datetime(region["report_date"])
     region["warehouse"] = region["warehouse"].astype(str).str.strip()
@@ -804,7 +804,7 @@ def run_forecast_model() -> None:
             "means": final_model.means,
             "stds": final_model.stds,
             "target": TARGET,
-            "source_file": "整理后_自提货与商家占比.xlsx",
+            "source_file": "cleaned_pickup_merchant_share.xlsx",
         }, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
@@ -833,7 +833,7 @@ def run_region_aggregation(source_file: Path | None) -> None:
     detail = forecast.merge(mapping, on="warehouse", how="left")
     missing = sorted(detail.loc[detail["region"].isna(), "warehouse"].unique())
     if missing:
-        raise ValueError(f"这些仓库没有找到大区映射: {missing}")
+        raise ValueError(f"These warehouses are missing region mapping: {missing}")
 
     detail = detail[["report_date", "region", "warehouse", "scenario_confirmed_pickup_orders", "predicted_pickup_count"]].sort_values(["report_date", "region", "warehouse"])
     by_region = detail.groupby(["report_date", "region"], as_index=False).agg(
@@ -851,7 +851,7 @@ def run_region_aggregation(source_file: Path | None) -> None:
 
 
 def read_latest_summary() -> tuple[str, int]:
-    summary = pd.read_excel(BASE_DIR / "整理后_自提货与商家占比.xlsx", sheet_name="self_pickup_summary")
+    summary = pd.read_excel(BASE_DIR / "cleaned_pickup_merchant_share.xlsx", sheet_name="self_pickup_summary")
     summary["report_date"] = pd.to_datetime(summary["report_date"])
     latest_date = summary["report_date"].max().strftime("%m-%d")
     return latest_date, len(summary)
@@ -869,7 +869,7 @@ def print_terminal_tables() -> None:
     total = total[total["warehouse"] == "TOTAL"].copy()
     total["report_date"] = pd.to_datetime(total["report_date"]).dt.strftime("%m-%d")
     total = total[["report_date", "predicted_pickup_count"]].rename(
-        columns={"report_date": "日期", "predicted_pickup_count": "总预测"}
+        columns={"report_date": "Date", "predicted_pickup_count": "Total forecast"}
     )
 
     region = pd.read_csv(output_dir / "next_7_day_forecast_by_region.csv")
@@ -884,23 +884,23 @@ def print_terminal_tables() -> None:
             fill_value=0,
         )
         .reset_index()
-        .rename(columns={"report_date": "日期"})
+        .rename(columns={"report_date": "Date"})
     )
     preferred_regions = ["ATL", "MIA", "JFK", "DFW", "ORD", "LAX", "BAY", "DEN", "SEA"]
     region_columns = [col for col in preferred_regions if col in region_wide.columns]
-    other_columns = [col for col in region_wide.columns if col not in ["日期", *region_columns]]
-    region_wide = region_wide[["日期", *region_columns, *other_columns]]
+    other_columns = [col for col in region_wide.columns if col not in ["Date", *region_columns]]
+    region_wide = region_wide[["Date", *region_columns, *other_columns]]
 
     latest_date, summary_rows = read_latest_summary()
 
     print("\n" + "=" * 64)
-    print("自提货未来7天预测")
+    print("Self-pickup next 7-day forecast")
     print("=" * 64)
     model_variant = metrics.loc[0, "model_variant"] if "model_variant" in metrics.columns else "baseline"
-    print(f"最新数据: {latest_date} | 数据天数: {summary_rows} | 模型: {model_variant} | WMAPE: {float(metrics.loc[0, 'wmape']) * 100:.2f}%")
+    print(f"Latest data: {latest_date} | Data days: {summary_rows} | Model: {model_variant} | WMAPE: {float(metrics.loc[0, 'wmape']) * 100:.2f}%")
     if not total_metrics.empty:
         total_variant = total_metrics.loc[0, "model_variant"] if "model_variant" in total_metrics.columns else "history_only"
-        print(f"总量模型: {total_variant} Ridge | 最近7天WMAPE: {float(total_metrics.loc[0, 'wmape']) * 100:.2f}% | MAE: {float(total_metrics.loc[0, 'mae']):.0f}")
+        print(f"Total model: {total_variant} Ridge | Recent 7-day WMAPE: {float(total_metrics.loc[0, 'wmape']) * 100:.2f}% | MAE: {float(total_metrics.loc[0, 'mae']):.0f}")
 
     if not comparison.empty:
         compare_display = comparison[["model_variant", "feature_count", "wmape", "mae", "rmse"]].copy()
@@ -908,28 +908,28 @@ def print_terminal_tables() -> None:
         compare_display["mae"] = compare_display["mae"].round(2)
         compare_display["rmse"] = compare_display["rmse"].round(2)
         compare_display = compare_display.rename(columns={
-            "model_variant": "候选模型",
-            "feature_count": "变量数",
+            "model_variant": "Candidate model",
+            "feature_count": "Feature count",
             "wmape": "WMAPE",
             "mae": "MAE",
             "rmse": "RMSE",
         })
-        print("\n模型对比")
+        print("\nModel comparison")
         print("-" * 64)
         print(compare_display.to_string(index=False))
 
-    print("\n总预测")
+    print("\nTotal forecast")
     print("-" * 64)
     print(total.to_string(index=False))
 
-    print("\n大区预测")
+    print("\nRegional forecast")
     print("-" * 64)
     print(region_wide.to_string(index=False))
 
 
 def main() -> None:
     source_file = find_latest_source_file()
-    run_pickup整理(source_file)
+    run_pickup_cleaning(source_file)
     run_forecast_model()
     run_region_aggregation(source_file)
     print_terminal_tables()

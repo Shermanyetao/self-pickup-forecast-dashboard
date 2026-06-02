@@ -16,7 +16,7 @@ import streamlit as st
 
 
 BASE_DIR = Path(__file__).resolve().parent
-OUTPUT_WORKBOOK = BASE_DIR / "整理后_自提货与商家占比.xlsx"
+OUTPUT_WORKBOOK = BASE_DIR / "cleaned_pickup_merchant_share.xlsx"
 MODEL_OUTPUT_DIR = BASE_DIR / "outputs" / "pickup_model"
 UPLOAD_DIR = BASE_DIR / "uploads"
 
@@ -48,10 +48,10 @@ def clear_dashboard_cache() -> None:
 
 def latest_raw_files() -> list[Path]:
     files = []
-    for path in BASE_DIR.glob("*自提货占比*商家占比*.xlsx"):
+    for path in BASE_DIR.glob("*self_pickup_merchant_share*.xlsx"):
         if path.name.startswith(".~"):
             continue
-        if path.name in {"整理后_自提货与商家占比.xlsx", "商家占比_整理结果.xlsx"}:
+        if path.name in {"cleaned_pickup_merchant_share.xlsx", "merchant_share_cleaned.xlsx"}:
             continue
         files.append(path)
     return sorted(files, key=lambda item: item.stat().st_mtime, reverse=True)
@@ -69,7 +69,7 @@ def save_upload(uploaded_file) -> Path | None:
 
 
 def run_pickup_cleaning(source_file: Path) -> str:
-    pickup = import_module_from_file("pickup_cleaning_app", BASE_DIR / "Pick up.py")
+    pickup = import_module_from_file("pickup_cleaning_app", BASE_DIR / "pickup_cleaning.py")
     pickup.EXCEL_PATH = str(source_file)
     pickup.OUTPUT_PATH = str(OUTPUT_WORKBOOK)
     pickup.APPEND_MODE = True
@@ -82,7 +82,7 @@ def run_pickup_cleaning(source_file: Path) -> str:
 
 
 def run_forecast(source_file: Path | None = None) -> str:
-    forecast = import_module_from_file("pickup_forecast_app", BASE_DIR / "forcast.py")
+    forecast = import_module_from_file("pickup_forecast_app", BASE_DIR / "forecast.py")
     buffer = StringIO()
     with redirect_stdout(buffer):
         forecast.run_forecast_model()
@@ -173,20 +173,20 @@ def render_metric_cards(data: dict[str, pd.DataFrame]) -> None:
         total_mae = format_int(total_metrics.loc[0, "mae"])
 
     c1, c2, c3, c4, c5, c6 = st.columns(6)
-    c1.metric("最新日期", latest_date)
-    c2.metric("最新自提总量", latest_pickup)
-    c3.metric("最新自提占比", latest_rate)
-    c4.metric("数据天数", days)
-    c5.metric("仓库模型 WMAPE", model_wmape)
-    c6.metric("总量模型 MAE", total_mae)
+    c1.metric("Latest date", latest_date)
+    c2.metric("Latest self-pickup total", latest_pickup)
+    c3.metric("Latest self-pickup rate", latest_rate)
+    c4.metric("Data days", days)
+    c5.metric("Warehouse model WMAPE", model_wmape)
+    c6.metric("Total model MAE", total_mae)
 
-    st.caption(f"当前仓库模型: {model_variant} | 总量模型 WMAPE: {total_wmape}")
+    st.caption(f"Current warehouse model: {model_variant} | Total model WMAPE: {total_wmape}")
 
 
 def render_history(data: dict[str, pd.DataFrame]) -> None:
     summary = data.get("summary", pd.DataFrame())
     if summary.empty:
-        st.info("还没有找到整理后的历史数据。")
+        st.info("No cleaned history data found yet.")
         return
 
     summary = prepare_dates(summary)
@@ -195,12 +195,12 @@ def render_history(data: dict[str, pd.DataFrame]) -> None:
         alt.Chart(chart_frame)
         .mark_line(point=True)
         .encode(
-            x=alt.X("report_date:T", title="日期"),
-            y=alt.Y("confirmed_pickup_orders:Q", title="自提货量"),
+            x=alt.X("report_date:T", title="Date"),
+            y=alt.Y("confirmed_pickup_orders:Q", title="Self-pickup volume"),
             tooltip=[
-                alt.Tooltip("date_label:N", title="日期"),
-                alt.Tooltip("confirmed_pickup_orders:Q", title="自提货量", format=",.0f"),
-                alt.Tooltip("pickup_rate:Q", title="自提占比", format=".2%"),
+                alt.Tooltip("date_label:N", title="Date"),
+                alt.Tooltip("confirmed_pickup_orders:Q", title="Self-pickup volume", format=",.0f"),
+                alt.Tooltip("pickup_rate:Q", title="Self-pickup rate", format=".2%"),
             ],
         )
         .properties(height=260)
@@ -209,11 +209,11 @@ def render_history(data: dict[str, pd.DataFrame]) -> None:
         alt.Chart(chart_frame)
         .mark_bar(opacity=0.55)
         .encode(
-            x=alt.X("report_date:T", title="日期"),
-            y=alt.Y("pickup_rate:Q", title="自提占比", axis=alt.Axis(format="%")),
+            x=alt.X("report_date:T", title="Date"),
+            y=alt.Y("pickup_rate:Q", title="Self-pickup rate", axis=alt.Axis(format="%")),
             tooltip=[
-                alt.Tooltip("date_label:N", title="日期"),
-                alt.Tooltip("pickup_rate:Q", title="自提占比", format=".2%"),
+                alt.Tooltip("date_label:N", title="Date"),
+                alt.Tooltip("pickup_rate:Q", title="Self-pickup rate", format=".2%"),
             ],
         )
         .properties(height=220)
@@ -226,7 +226,7 @@ def render_forecast(data: dict[str, pd.DataFrame]) -> None:
     future = data.get("future", pd.DataFrame())
     future_region = data.get("future_region", pd.DataFrame())
     if future.empty:
-        st.info("还没有预测结果，先运行 forecast。")
+        st.info("No forecast results yet. Run forecast first.")
         return
 
     future = prepare_dates(future)
@@ -236,11 +236,11 @@ def render_forecast(data: dict[str, pd.DataFrame]) -> None:
             alt.Chart(total)
             .mark_bar()
             .encode(
-                x=alt.X("date_label:N", title="日期", sort=None),
-                y=alt.Y("predicted_pickup_count:Q", title="预测自提货量"),
+                x=alt.X("date_label:N", title="Date", sort=None),
+                y=alt.Y("predicted_pickup_count:Q", title="Predicted self-pickup volume"),
                 tooltip=[
-                    alt.Tooltip("date_label:N", title="日期"),
-                    alt.Tooltip("predicted_pickup_count:Q", title="预测自提货量", format=",.0f"),
+                    alt.Tooltip("date_label:N", title="Date"),
+                    alt.Tooltip("predicted_pickup_count:Q", title="Predicted self-pickup volume", format=",.0f"),
                 ],
             )
             .properties(height=260)
@@ -254,14 +254,14 @@ def render_forecast(data: dict[str, pd.DataFrame]) -> None:
             alt.Chart(region)
             .mark_bar()
             .encode(
-                x=alt.X("date_label:N", title="日期", sort=None),
-                y=alt.Y("predicted_pickup_count:Q", title="预测自提货量"),
-                color=alt.Color("region:N", title="大区"),
+                x=alt.X("date_label:N", title="Date", sort=None),
+                y=alt.Y("predicted_pickup_count:Q", title="Predicted self-pickup volume"),
+                color=alt.Color("region:N", title="Region"),
                 tooltip=[
-                    alt.Tooltip("date_label:N", title="日期"),
-                    alt.Tooltip("region:N", title="大区"),
-                    alt.Tooltip("predicted_pickup_count:Q", title="预测自提货量", format=",.0f"),
-                    alt.Tooltip("share_of_daily_total:Q", title="占比", format=".2%"),
+                    alt.Tooltip("date_label:N", title="Date"),
+                    alt.Tooltip("region:N", title="Region"),
+                    alt.Tooltip("predicted_pickup_count:Q", title="Predicted self-pickup volume", format=",.0f"),
+                    alt.Tooltip("share_of_daily_total:Q", title="Share", format=".2%"),
                 ],
             )
             .properties(height=320)
@@ -280,7 +280,7 @@ def render_forecast(data: dict[str, pd.DataFrame]) -> None:
     warehouse = future[future["warehouse"] != "TOTAL"].copy()
     st.dataframe(
         warehouse[["date_label", "warehouse", "predicted_pickup_count"]]
-        .rename(columns={"date_label": "日期", "warehouse": "仓库", "predicted_pickup_count": "预测自提货量"}),
+        .rename(columns={"date_label": "Date", "warehouse": "Warehouse", "predicted_pickup_count": "Predicted self-pickup volume"}),
         width="stretch",
         hide_index=True,
     )
@@ -293,34 +293,34 @@ def render_validation(data: dict[str, pd.DataFrame]) -> None:
     total_validation = data.get("total_validation", pd.DataFrame())
     total_forecast_accuracy = data.get("total_forecast_accuracy", pd.DataFrame())
 
-    st.subheader("真实预测误差")
+    st.subheader("Actual forecast error")
     if total_forecast_accuracy.empty:
-        st.info("还没有可对账的预测快照。今天开始每次预测都会保存快照；等下一天实际数据导入后，这里会自动显示“当时预测 vs 实际”的真实误差。")
+        st.info("No forecast snapshots are available for reconciliation yet. Forecast snapshots are saved from now on; once the next actual day is imported, this section will show forecast-at-the-time versus actual error.")
     else:
         accuracy = total_forecast_accuracy.copy()
         accuracy["as_of_date"] = pd.to_datetime(accuracy["as_of_date"])
         accuracy["report_date"] = pd.to_datetime(accuracy["report_date"])
-        accuracy["预测生成日"] = accuracy["as_of_date"].dt.strftime("%m-%d")
-        accuracy["预测目标日"] = accuracy["report_date"].dt.strftime("%m-%d")
+        accuracy["Forecast generated date"] = accuracy["as_of_date"].dt.strftime("%m-%d")
+        accuracy["Forecast target date"] = accuracy["report_date"].dt.strftime("%m-%d")
         display = accuracy.rename(
             columns={
-                "horizon_days": "提前天数",
-                "predicted_pickup_count": "当时预测总量",
-                "confirmed_pickup_orders": "实际总量",
-                "error": "误差",
-                "abs_error": "绝对误差",
-                "ape": "误差率",
+                "horizon_days": "Lead days",
+                "predicted_pickup_count": "Forecast-at-the-time total",
+                "confirmed_pickup_orders": "Actual total",
+                "error": "Error",
+                "abs_error": "Absolute error",
+                "ape": "Error rate",
             }
-        )[["预测生成日", "预测目标日", "提前天数", "当时预测总量", "实际总量", "误差", "绝对误差", "误差率"]].copy()
-        for col in ["当时预测总量", "实际总量", "误差", "绝对误差"]:
+        )[["Forecast generated date", "Forecast target date", "Lead days", "Forecast-at-the-time total", "Actual total", "Error", "Absolute error", "Error rate"]].copy()
+        for col in ["Forecast-at-the-time total", "Actual total", "Error", "Absolute error"]:
             display[col] = display[col].map(format_int)
-        display["误差率"] = display["误差率"].map(format_percent)
+        display["Error rate"] = display["Error rate"].map(format_percent)
         st.dataframe(display, width="stretch", hide_index=True)
 
     if not total_validation.empty:
         total_validation = prepare_dates(total_validation)
-        st.subheader("最新模型回测误差")
-        st.caption("这不是历史当天真实预测误差。这里用的是本次重新训练后的最新模型，对最近7天做回测；每次加入新数据重训后，预测线都会变化。真实误差请看上面的“真实预测误差”。")
+        st.subheader("Latest model backtest error")
+        st.caption("This is not historical forecast-at-the-time error. It uses the latest retrained model to backtest the most recent 7 days; after each retraining, the prediction line can change. See actual forecast error above for true historical error.")
         actual_col = "confirmed_pickup_orders"
         pred_col = "predicted_total_pickup"
         line_frame = total_validation[["report_date", "date_label", actual_col, pred_col]].melt(
@@ -330,20 +330,20 @@ def render_validation(data: dict[str, pd.DataFrame]) -> None:
             value_name="orders",
         )
         line_frame["type"] = line_frame["type"].replace({
-            actual_col: "实际总量",
-            pred_col: "预测总量",
+            actual_col: "Actual total",
+            pred_col: "Predicted total",
         })
         chart = (
             alt.Chart(line_frame)
             .mark_line(point=True)
             .encode(
-                x=alt.X("report_date:T", title="日期"),
-                y=alt.Y("orders:Q", title="自提货量"),
-                color=alt.Color("type:N", title="类型"),
+                x=alt.X("report_date:T", title="Date"),
+                y=alt.Y("orders:Q", title="Self-pickup volume"),
+                color=alt.Color("type:N", title="Type"),
                 tooltip=[
-                    alt.Tooltip("date_label:N", title="日期"),
-                    alt.Tooltip("type:N", title="类型"),
-                    alt.Tooltip("orders:Q", title="自提货量", format=",.0f"),
+                    alt.Tooltip("date_label:N", title="Date"),
+                    alt.Tooltip("type:N", title="Type"),
+                    alt.Tooltip("orders:Q", title="Self-pickup volume", format=",.0f"),
                 ],
             )
             .properties(height=280)
@@ -352,22 +352,22 @@ def render_validation(data: dict[str, pd.DataFrame]) -> None:
 
         total_display = total_validation.rename(
             columns={
-                "date_label": "日期",
-                "confirmed_pickup_orders": "实际总量",
-                "predicted_total_pickup": "预测总量",
-                "error": "误差",
-                "abs_error": "绝对误差",
-                "ape": "误差率",
+                "date_label": "Date",
+                "confirmed_pickup_orders": "Actual total",
+                "predicted_total_pickup": "Predicted total",
+                "error": "Error",
+                "abs_error": "Absolute error",
+                "ape": "Error rate",
             }
-        )[["日期", "实际总量", "预测总量", "误差", "绝对误差", "误差率"]].copy()
-        for col in ["实际总量", "预测总量", "误差", "绝对误差"]:
+        )[["Date", "Actual total", "Predicted total", "Error", "Absolute error", "Error rate"]].copy()
+        for col in ["Actual total", "Predicted total", "Error", "Absolute error"]:
             total_display[col] = total_display[col].map(format_int)
-        total_display["误差率"] = total_display["误差率"].map(format_percent)
+        total_display["Error rate"] = total_display["Error rate"].map(format_percent)
         st.dataframe(total_display, width="stretch", hide_index=True)
 
     if not validation.empty:
         validation = prepare_dates(validation)
-        st.subheader("仓库分配模型误差")
+        st.subheader("Warehouse allocation model error")
         daily = validation.groupby("report_date", as_index=False).agg(
             actual_normalized=("normalized_pickup_count", "sum"),
             predicted_allocated=("predicted_pickup_count", "sum"),
@@ -379,13 +379,13 @@ def render_validation(data: dict[str, pd.DataFrame]) -> None:
         st.dataframe(
             daily.rename(
                 columns={
-                    "date_label": "日期",
-                    "actual_normalized": "实际分配量(归一化)",
-                    "predicted_allocated": "预测分配量",
-                    "abs_error": "绝对误差",
+                    "date_label": "Date",
+                    "actual_normalized": "Actual allocated volume (normalized)",
+                    "predicted_allocated": "Predicted allocated volume",
+                    "abs_error": "Absolute error",
                 }
             )[
-                ["日期", "实际分配量(归一化)", "预测分配量", "绝对误差"]
+                ["Date", "Actual allocated volume (normalized)", "Predicted allocated volume", "Absolute error"]
             ],
             width="stretch",
             hide_index=True,
@@ -408,7 +408,7 @@ def render_validation(data: dict[str, pd.DataFrame]) -> None:
 
 
 def render_outputs(data: dict[str, pd.DataFrame]) -> None:
-    st.write("主要输出文件")
+    st.write("Primary output files")
     outputs = [
         OUTPUT_WORKBOOK,
         MODEL_OUTPUT_DIR / "next_7_day_forecast.csv",
@@ -421,17 +421,17 @@ def render_outputs(data: dict[str, pd.DataFrame]) -> None:
     rows = []
     for path in outputs:
         rows.append({
-            "文件": path.name,
-            "路径": str(path),
-            "存在": "是" if path.exists() else "否",
-            "更新时间": datetime.fromtimestamp(path.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S") if path.exists() else "-",
+            "File": path.name,
+            "Path": str(path),
+            "Exists": "Yes" if path.exists() else "No",
+            "Updated at": datetime.fromtimestamp(path.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S") if path.exists() else "-",
         })
     st.dataframe(rows, width="stretch", hide_index=True)
 
     if OUTPUT_WORKBOOK.exists():
         with OUTPUT_WORKBOOK.open("rb") as handle:
             st.download_button(
-                "下载整理后 Excel",
+                "Download cleaned Excel",
                 handle,
                 file_name=OUTPUT_WORKBOOK.name,
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -439,66 +439,66 @@ def render_outputs(data: dict[str, pd.DataFrame]) -> None:
 
 
 def main() -> None:
-    st.set_page_config(page_title="自提货每日预测操作台", layout="wide")
-    st.title("自提货每日预测操作台")
+    st.set_page_config(page_title="Daily self-pickup forecast console", layout="wide")
+    st.title("Daily self-pickup forecast console")
 
     raw_files = latest_raw_files()
     selected_file = raw_files[0] if raw_files else None
 
     with st.sidebar:
-        st.header("每日流程")
-        uploaded = st.file_uploader("上传当天原始 Excel", type=["xlsx"])
-        if uploaded is not None and st.button("保存上传文件", width="stretch"):
+        st.header("Daily workflow")
+        uploaded = st.file_uploader("Upload daily raw Excel", type=["xlsx"])
+        if uploaded is not None and st.button("Save uploaded file", width="stretch"):
             selected_file = save_upload(uploaded)
             st.session_state["selected_source_file"] = str(selected_file)
-            st.success(f"已保存: {selected_file.name}")
+            st.success(f"Saved: {selected_file.name}")
 
         if "selected_source_file" in st.session_state:
             selected_file = Path(st.session_state["selected_source_file"])
         elif raw_files:
             options = {path.name: path for path in raw_files}
-            choice = st.selectbox("选择本地原始文件", list(options.keys()))
+            choice = st.selectbox("selectlocalRaw file", list(options.keys()))
             selected_file = options[choice]
 
         st.divider()
-        st.write("当前原始文件")
-        st.code(str(selected_file) if selected_file else "未选择")
+        st.write("Current raw file")
+        st.code(str(selected_file) if selected_file else "Not selected")
 
-        run_all = st.button("一键清洗并预测", type="primary", width="stretch", disabled=selected_file is None)
-        run_clean = st.button("只清洗写入 Excel", width="stretch", disabled=selected_file is None)
-        run_model = st.button("只重新预测", width="stretch", disabled=not OUTPUT_WORKBOOK.exists())
+        run_all = st.button("Clean and forecast", type="primary", width="stretch", disabled=selected_file is None)
+        run_clean = st.button("Clean to Excel only", width="stretch", disabled=selected_file is None)
+        run_model = st.button("Forecast only", width="stretch", disabled=not OUTPUT_WORKBOOK.exists())
 
         if run_all and selected_file is not None:
-            with st.spinner("正在清洗并训练预测模型..."):
+            with st.spinner("Cleaning and training forecast model..."):
                 try:
                     st.session_state["workflow_log"] = run_full_workflow(selected_file)
-                    st.success("流程完成")
+                    st.success("Workflow complete")
                 except Exception as exc:
-                    st.error(f"流程失败: {exc}")
+                    st.error(f"Workflow failed: {exc}")
                     st.code(traceback.format_exc())
 
         if run_clean and selected_file is not None:
-            with st.spinner("正在清洗原始文件..."):
+            with st.spinner("Cleaning raw file..."):
                 try:
                     st.session_state["workflow_log"] = run_pickup_cleaning(selected_file)
-                    st.success("清洗完成")
+                    st.success("Cleaning complete")
                 except Exception as exc:
-                    st.error(f"清洗失败: {exc}")
+                    st.error(f"Cleaning failed: {exc}")
                     st.code(traceback.format_exc())
 
         if run_model:
-            with st.spinner("正在训练模型并生成预测..."):
+            with st.spinner("Training model and generating forecast..."):
                 try:
                     st.session_state["workflow_log"] = run_forecast(selected_file)
-                    st.success("预测完成")
+                    st.success("Forecast complete")
                 except Exception as exc:
-                    st.error(f"预测失败: {exc}")
+                    st.error(f"Forecast failed: {exc}")
                     st.code(traceback.format_exc())
 
     data = load_dashboard_data()
     render_metric_cards(data)
 
-    tabs = st.tabs(["未来预测", "历史趋势", "模型误差", "输出文件", "运行日志"])
+    tabs = st.tabs(["Forecast", "History trend", "Model error", "Output files", "Run log"])
     with tabs[0]:
         render_forecast(data)
     with tabs[1]:
@@ -512,11 +512,11 @@ def main() -> None:
         if log:
             st.code(log, language="text")
         else:
-            st.info("运行后这里会显示清洗和预测日志。")
+            st.info("Cleaning and forecast logs will appear here after a run.")
 
     metadata_path = MODEL_OUTPUT_DIR / "pickup_ridge_model_metadata.json"
     if metadata_path.exists():
-        with st.expander("模型 metadata"):
+        with st.expander("Model metadata"):
             st.json(json.loads(metadata_path.read_text(encoding="utf-8")))
 
 

@@ -8,13 +8,13 @@ from pathlib import Path
 from openpyxl import load_workbook, Workbook
 
 # =========================
-# 配置区
+# Configuration
 # =========================
 BASE_DIR = Path(__file__).resolve().parent
-EXCEL_PATH = str(BASE_DIR / "demo_自提货占比&商家占比.xlsx")
-OUTPUT_PATH = str(BASE_DIR / "整理后_自提货与商家占比.xlsx")
-MERCHANT_ONLY_OUTPUT_PATH = str(BASE_DIR / "商家占比_整理结果.xlsx")
-APPEND_MODE = True  # True=追加到已有整理文件；False=重新生成一个新整理文件
+EXCEL_PATH = str(BASE_DIR / "demo_self_pickup_merchant_share.xlsx")
+OUTPUT_PATH = str(BASE_DIR / "cleaned_pickup_merchant_share.xlsx")
+MERCHANT_ONLY_OUTPUT_PATH = str(BASE_DIR / "merchant_share_cleaned.xlsx")
+APPEND_MODE = True  # True=append to an existing cleaned workbook；False=create a new cleaned workbook
 
 WAREHOUSE_MAPPING = {
     "GPT": "ATL",
@@ -29,7 +29,7 @@ def resolve_source_file(excel_path):
 
     report_date = extract_report_date(source_file.name)
     if report_date:
-        candidates = sorted(source_file.parent.glob(f"{report_date}_自提货占比&商家占比*.xlsx"))
+        candidates = sorted(source_file.parent.glob(f"{report_date}_self_pickup_merchant_share*.xlsx"))
         candidates = [p for p in candidates if not p.name.startswith(".~")]
         if candidates:
             return candidates[0]
@@ -38,7 +38,7 @@ def resolve_source_file(excel_path):
 
 
 # =========================
-# 工具函数
+# Utility functions
 # =========================
 def clean_text(value):
     if value is None:
@@ -48,7 +48,7 @@ def clean_text(value):
 
 
 def parse_percent(value):
-    """把 61.86% / 0.6186 / '61.86%' 都尽量转成 0.6186"""
+    """Convert percent-like values such as 61.86%, 0.6186, or 61.86% to 0.6186 when possible."""
     if value is None or value == "":
         return None
 
@@ -101,17 +101,17 @@ def map_warehouse(warehouse):
 
 def should_skip_region_row(warehouse):
     """
-    跳过 self_pickup_region_share 里不想保留的汇总行
+    Skip aggregate rows that should not be retained in self_pickup_region_share.
     """
     if not warehouse:
         return False
 
     warehouse = warehouse.strip()
-    exact_skip = {"全部仓库合计", "全部仓库", "合计", "总计"}
+    exact_skip = {"\u5168\u90e8\u4ed3\u5e93\u5408\u8ba1", "\u5168\u90e8\u4ed3\u5e93", "\u5408\u8ba1", "\u603b\u8ba1"}
     if warehouse in exact_skip:
         return True
 
-    if "全部仓库" in warehouse:
+    if "\u5168\u90e8\u4ed3\u5e93" in warehouse:
         return True
 
     return False
@@ -166,9 +166,9 @@ def add_numbers(left, right):
 
 def resolve_zip_target(base_path, target):
     """
-    Excel xlsx 是 zip 包；relationship target 是相对路径。
-    这里把 xl/worksheets/_rels/sheet1.xml.rels + ../drawings/drawing1.xml
-    转成 xl/drawings/drawing1.xml。
+    An Excel xlsx file is a zip archive; relationship targets are relative paths.
+    Convert xl/worksheets/_rels/sheet1.xml.rels + ../drawings/drawing1.xml
+    to xl/drawings/drawing1.xml.
     """
     rel_dir = posixpath.dirname(base_path)
     if rel_dir.endswith("_rels"):
@@ -178,9 +178,9 @@ def resolve_zip_target(base_path, target):
 
 def repair_missing_drawing_refs(xlsx_path):
     """
-    openpyxl 读取某些由 Excel/R 重新保存过的 workbook 时，会因为残留的 drawing
-    relationship 指向不存在的 xl/drawings/drawing*.xml 而报 KeyError。
-    这个函数只移除缺失 drawing/vmlDrawing 的关系和 worksheet 里的对应标签，不改数据单元格。
+    When openpyxl reads workbooks re-saved by Excel or R, stale drawing
+    relationships can point to missing xl/drawings/drawing*.xml files and raise KeyError.
+    This function only removes missing drawing/vmlDrawing relationships and matching worksheet tags; it does not modify cell data.
     """
     xlsx_path = Path(xlsx_path)
     if not xlsx_path.exists():
@@ -256,7 +256,7 @@ def repair_missing_drawing_refs(xlsx_path):
 
 def normalize_existing_warehouse_rows(ws, key_cols, sum_cols):
     """
-    把已有整理文件里的 GPT/ROA 等旧仓库行合并到目标仓库，避免追加模式留下旧数据。
+    Normalize existing warehouse rows and merge duplicate keys left by append mode.
     """
     key_to_row = {}
     rows_to_delete = []
@@ -286,7 +286,7 @@ def normalize_existing_warehouse_rows(ws, key_cols, sum_cols):
 
 
 # =========================
-# 创建/读取整理文件
+# Create or read cleaned workbook
 # =========================
 def open_or_create_output_workbook(output_path):
     output_file = Path(output_path)
@@ -345,12 +345,12 @@ def open_or_create_output_workbook(output_path):
 
 
 # =========================
-# 读取原始 Excel 并写入整理 Excel
+# Read raw Excel and write cleaned Excel
 # =========================
 def append_self_pickup_sheet(source_ws, target_ws, region_ws, source_file):
     report_date = extract_report_date(source_ws["A1"].value)
     if not report_date:
-        raise ValueError("在 sheet【自提货占比】A1 没有识别到日期")
+        raise ValueError("In the self-pickup sheet, A1 does not contain a recognizable date")
 
     existing_keys = build_existing_keys(target_ws, [1, 6])
     summary_key = (report_date, source_file)
@@ -414,7 +414,7 @@ def append_self_pickup_sheet(source_ws, target_ws, region_ws, source_file):
 def append_merchant_sheet(source_ws, target_ws, source_file):
     report_date = extract_report_date(source_ws["A1"].value)
     if not report_date:
-        raise ValueError(f"在 sheet【{source_ws.title}】A1 没有识别到日期")
+        raise ValueError(f"In sheet [{source_ws.title}], A1 does not contain a recognizable date")
 
     merchant_rows = {}
     last_warehouse = None
@@ -459,7 +459,7 @@ def append_merchant_sheet(source_ws, target_ws, source_file):
 def append_self_pickup_merchant_share(source_ws, target_ws, source_file):
     report_date = extract_report_date(source_ws["A1"].value)
     if not report_date:
-        raise ValueError(f"在 sheet【{source_ws.title}】A1 没有识别到日期")
+        raise ValueError(f"In sheet [{source_ws.title}], A1 does not contain a recognizable date")
 
     existing_keys = build_existing_keys(target_ws, [1, 2, 7])
     row = 3
@@ -491,7 +491,7 @@ def append_self_pickup_merchant_share(source_ws, target_ws, source_file):
 
 
 # =========================
-# 导出 merchant 专用 Excel
+# Export merchant-only Excel
 # =========================
 def copy_sheet_values_and_format(source_ws, target_ws, percent_cols=None):
     percent_cols = percent_cols or []
@@ -524,12 +524,12 @@ def export_merchant_only_workbook(source_wb, output_path):
 
 
 # =========================
-# 主程序
+# Main program
 # =========================
 def main():
     source_file = resolve_source_file(EXCEL_PATH)
     if not source_file.exists():
-        raise FileNotFoundError(f"找不到原始 Excel 文件: {source_file}")
+        raise FileNotFoundError(f"Raw Excel file not found: {source_file}")
 
     source_wb = load_workbook(source_file, data_only=True)
     output_wb = open_or_create_output_workbook(OUTPUT_PATH)
@@ -540,11 +540,11 @@ def main():
     atl_merchant_ws = output_wb["atl_merchant_share"]
     self_pickup_merchant_ws = output_wb["self_pickup_merchant_share"]
 
-    append_self_pickup_sheet(source_wb["自提货占比"], summary_ws, region_ws, source_file.name)
-    append_merchant_sheet(source_wb["大区商家占比"], region_merchant_ws, source_file.name)
-    append_merchant_sheet(source_wb["ATL商家占比"], atl_merchant_ws, source_file.name)
-    if "自提货商家占比" in source_wb.sheetnames:
-        append_self_pickup_merchant_share(source_wb["自提货商家占比"], self_pickup_merchant_ws, source_file.name)
+    append_self_pickup_sheet(source_wb["\u81ea\u63d0\u8d27\u5360\u6bd4"], summary_ws, region_ws, source_file.name)
+    append_merchant_sheet(source_wb["\u5927\u533a\u5546\u5bb6\u5360\u6bd4"], region_merchant_ws, source_file.name)
+    append_merchant_sheet(source_wb["ATL\u5546\u5bb6\u5360\u6bd4"], atl_merchant_ws, source_file.name)
+    if "\u81ea\u63d0\u8d27\u5546\u5bb6\u5360\u6bd4" in source_wb.sheetnames:
+        append_self_pickup_merchant_share(source_wb["\u81ea\u63d0\u8d27\u5546\u5bb6\u5360\u6bd4"], self_pickup_merchant_ws, source_file.name)
 
     percent_to_excel_number_format(summary_ws, 5)
     percent_to_excel_number_format(region_ws, 4)
@@ -560,16 +560,16 @@ def main():
     Path(OUTPUT_PATH).parent.mkdir(parents=True, exist_ok=True)
     output_wb.save(OUTPUT_PATH)
 
-    # 额外导出只包含两个 merchant sheet 的新 Excel
+    # Also export a merchant-only workbook.
     export_merchant_only_workbook(output_wb, MERCHANT_ONLY_OUTPUT_PATH)
 
-    print("整理完成")
-    print(f"原始文件: {source_file}")
-    print(f"主输出文件: {OUTPUT_PATH}")
-    print(f"merchant专用输出文件: {MERCHANT_ONLY_OUTPUT_PATH}")
-    print("主输出文件的sheet:")
+    print("Cleaning complete")
+    print(f"Raw file: {source_file}")
+    print(f"Main output file: {OUTPUT_PATH}")
+    print(f"Merchant-only output file: {MERCHANT_ONLY_OUTPUT_PATH}")
+    print("Sheets in main output file:")
     for ws in output_wb.worksheets:
-        print(f"- {ws.title}: {ws.max_row - 1} 行数据")
+        print(f"- {ws.title}: {ws.max_row - 1} data rows")
 
 
 if __name__ == "__main__":

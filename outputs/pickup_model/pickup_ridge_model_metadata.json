@@ -124,5 +124,5 @@
     "confirmed_pickup_orders": 5310.2520747506605
   },
   "target": "normalized_pickup_count",
-  "source_file": "整理后_自提货与商家占比.xlsx"
+  "source_file": "cleaned_pickup_merchant_share.xlsx"
 }

@@ -13,8 +13,8 @@ import streamlit as st
 
 
 BASE_DIR = Path(__file__).resolve().parent
-MAIN_WORKBOOK = BASE_DIR / "整理后_自提货与商家占比.xlsx"
-MERCHANT_WORKBOOK = BASE_DIR / "商家占比_整理结果.xlsx"
+MAIN_WORKBOOK = BASE_DIR / "cleaned_pickup_merchant_share.xlsx"
+MERCHANT_WORKBOOK = BASE_DIR / "merchant_share_cleaned.xlsx"
 MODEL_OUTPUT_DIR = BASE_DIR / "outputs" / "pickup_model"
 
 REGION_MAP = {
@@ -92,7 +92,7 @@ def normalize_data(data: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
 
 def latest_raw_file() -> Path | None:
     candidates = []
-    for path in BASE_DIR.glob("*自提货占比*商家占比*.xlsx"):
+    for path in BASE_DIR.glob("*self_pickup_merchant_share*.xlsx"):
         if path.name.startswith(".~"):
             continue
         if path.name in {MAIN_WORKBOOK.name, MERCHANT_WORKBOOK.name}:
@@ -115,14 +115,14 @@ def run_daily_update(source_file: Path | None) -> str:
     log = StringIO()
     with redirect_stdout(log):
         if source_file is not None:
-            pickup = import_module_from_file("pickup_cleaning_dashboard", BASE_DIR / "Pick up.py")
+            pickup = import_module_from_file("pickup_cleaning_dashboard", BASE_DIR / "pickup_cleaning.py")
             pickup.EXCEL_PATH = str(source_file)
             pickup.OUTPUT_PATH = str(MAIN_WORKBOOK)
             pickup.MERCHANT_ONLY_OUTPUT_PATH = str(MERCHANT_WORKBOOK)
             pickup.APPEND_MODE = True
             pickup.main()
 
-        forecast = import_module_from_file("forecast_dashboard", BASE_DIR / "forcast.py")
+        forecast = import_module_from_file("forecast_dashboard", BASE_DIR / "forecast.py")
         forecast.run_forecast_model()
         forecast.run_region_aggregation(source_file)
         forecast.print_terminal_tables()
@@ -149,15 +149,15 @@ def base_chart_theme(chart: alt.Chart, height: int = 280) -> alt.Chart:
 
 def labeled_line(data: pd.DataFrame, y_col: str, y_title: str, label_col: str, color_col: str | None = None, height: int = 280) -> alt.Chart:
     encoding = {
-        "x": alt.X("report_date:T", title="日期"),
+        "x": alt.X("report_date:T", title="Date"),
         "y": alt.Y(f"{y_col}:Q", title=y_title),
         "tooltip": [
-            alt.Tooltip("date_label:N", title="日期"),
-            alt.Tooltip(f"{label_col}:N", title="数值"),
+            alt.Tooltip("date_label:N", title="Date"),
+            alt.Tooltip(f"{label_col}:N", title="Value"),
         ],
     }
     if color_col:
-        encoding["color"] = alt.Color(f"{color_col}:N", title="类型")
+        encoding["color"] = alt.Color(f"{color_col}:N", title="Type")
 
     line = alt.Chart(data).mark_line(point=True).encode(**encoding)
     text = alt.Chart(data).mark_text(dy=-12, fontSize=11, fontWeight="bold").encode(
@@ -171,13 +171,13 @@ def labeled_line(data: pd.DataFrame, y_col: str, y_title: str, label_col: str, c
 
 def end_labeled_line(data: pd.DataFrame, y_col: str, y_title: str, label_col: str, color_col: str, height: int = 280) -> alt.Chart:
     line = alt.Chart(data).mark_line(point=True).encode(
-        x=alt.X("report_date:T", title="日期"),
+        x=alt.X("report_date:T", title="Date"),
         y=alt.Y(f"{y_col}:Q", title=y_title),
-        color=alt.Color(f"{color_col}:N", title="类型"),
+        color=alt.Color(f"{color_col}:N", title="Type"),
         tooltip=[
-            alt.Tooltip("date_label:N", title="日期"),
-            alt.Tooltip(f"{color_col}:N", title="类型"),
-            alt.Tooltip(f"{label_col}:N", title="数值"),
+            alt.Tooltip("date_label:N", title="Date"),
+            alt.Tooltip(f"{color_col}:N", title="Type"),
+            alt.Tooltip(f"{label_col}:N", title="Value"),
         ],
     )
     last_points = data.loc[data.groupby(color_col)["report_date"].idxmax()].copy()
@@ -192,11 +192,11 @@ def end_labeled_line(data: pd.DataFrame, y_col: str, y_title: str, label_col: st
 
 def labeled_vertical_bar(data: pd.DataFrame, x_col: str, y_col: str, y_title: str, label_col: str, color_col: str | None = None, height: int = 280) -> alt.Chart:
     encoding = {
-        "x": alt.X(f"{x_col}:N", title="日期" if x_col == "date_label" else x_col, sort=None),
+        "x": alt.X(f"{x_col}:N", title="Date" if x_col == "date_label" else x_col, sort=None),
         "y": alt.Y(f"{y_col}:Q", title=y_title),
         "tooltip": [
-            alt.Tooltip(f"{x_col}:N", title="类别"),
-            alt.Tooltip(f"{label_col}:N", title="数值"),
+            alt.Tooltip(f"{x_col}:N", title="Category"),
+            alt.Tooltip(f"{label_col}:N", title="Value"),
         ],
     }
     if color_col:
@@ -215,7 +215,7 @@ def labeled_vertical_bar(data: pd.DataFrame, x_col: str, y_col: str, y_title: st
 def render_top_metrics(data: dict[str, pd.DataFrame], model_data: dict[str, pd.DataFrame]) -> None:
     summary = data.get("summary", pd.DataFrame())
     if summary.empty:
-        st.warning("没有找到整理后数据，请先运行每日更新。")
+        st.warning("No cleaned data found. Run the daily update first.")
         return
 
     latest = summary.sort_values("report_date").iloc[-1]
@@ -223,20 +223,20 @@ def render_top_metrics(data: dict[str, pd.DataFrame], model_data: dict[str, pd.D
     raw = latest_raw_file()
 
     c1, c2, c3, c4, c5 = st.columns(5)
-    c1.metric("最新数据日期", latest_date.strftime("%m-%d"))
-    c2.metric("总货量", fmt_int(latest["total_orders"]))
-    c3.metric("自提货量", fmt_int(latest["confirmed_pickup_orders"]))
-    c4.metric("自提占比", fmt_pct(latest["pickup_rate"]))
-    c5.metric("候选199单量", fmt_int(latest["candidate_199_orders"]))
+    c1.metric("Latest data date", latest_date.strftime("%m-%d"))
+    c2.metric("Total orders", fmt_int(latest["total_orders"]))
+    c3.metric("Self-pickup volume", fmt_int(latest["confirmed_pickup_orders"]))
+    c4.metric("Self-pickup rate", fmt_pct(latest["pickup_rate"]))
+    c5.metric("Candidate 199 orders", fmt_int(latest["candidate_199_orders"]))
 
     model_text = []
     overall = model_data.get("overall_metrics", pd.DataFrame())
     total_metrics = model_data.get("total_metrics", pd.DataFrame())
     if not overall.empty:
-        model_text.append(f"仓库模型 WMAPE {fmt_pct(overall.loc[0, 'wmape'])}")
+        model_text.append(f"Warehouse model WMAPE {fmt_pct(overall.loc[0, 'wmape'])}")
     if not total_metrics.empty:
-        model_text.append(f"总量模型 WMAPE {fmt_pct(total_metrics.loc[0, 'wmape'])}, MAE {fmt_int(total_metrics.loc[0, 'mae'])}")
-    source_text = f"最新原始文件: {raw.name}" if raw else "没有识别到原始 Excel"
+        model_text.append(f"Total model WMAPE {fmt_pct(total_metrics.loc[0, 'wmape'])}, MAE {fmt_int(total_metrics.loc[0, 'mae'])}")
+    source_text = f"Latest raw file: {raw.name}" if raw else "No raw Excel file detected"
     st.caption(f"{source_text} | " + " | ".join(model_text))
 
 
@@ -244,7 +244,7 @@ def render_pickup_overview(data: dict[str, pd.DataFrame]) -> None:
     summary = data.get("summary", pd.DataFrame())
     region = data.get("region", pd.DataFrame())
     if summary.empty or region.empty:
-        st.info("自提货数据不足。")
+        st.info("Not enough self-pickup data.")
         return
 
     latest_date = summary["report_date"].max()
@@ -260,19 +260,19 @@ def render_pickup_overview(data: dict[str, pd.DataFrame]) -> None:
             value_name="orders",
         )
         trend_long["type"] = trend_long["type"].replace({
-            "total_orders": "总货量",
-            "confirmed_pickup_orders": "自提货量",
+            "total_orders": "Total orders",
+            "confirmed_pickup_orders": "Self-pickup volume",
         })
         trend_long["label"] = trend_long["orders"].map(lambda value: f"{value:,.0f}")
-        st.altair_chart(end_labeled_line(trend_long, "orders", "单量", "label", color_col="type"), width="stretch")
+        st.altair_chart(end_labeled_line(trend_long, "orders", "Order volume", "label", color_col="type"), width="stretch")
 
     with right:
         rate_data = summary.sort_values("report_date").copy()
         rate_data["label"] = rate_data["pickup_rate"].map(lambda value: f"{value * 100:.1f}%")
         rate_bar = alt.Chart(rate_data).mark_line(point=True).encode(
-            x=alt.X("report_date:T", title="日期"),
-            y=alt.Y("pickup_rate:Q", title="自提占比", axis=alt.Axis(format="%")),
-            tooltip=[alt.Tooltip("date_label:N", title="日期"), alt.Tooltip("label:N", title="自提占比")],
+            x=alt.X("report_date:T", title="Date"),
+            y=alt.Y("pickup_rate:Q", title="Self-pickup rate", axis=alt.Axis(format="%")),
+            tooltip=[alt.Tooltip("date_label:N", title="Date"), alt.Tooltip("label:N", title="Self-pickup rate")],
         )
         rate_last = rate_data[rate_data["report_date"] == rate_data["report_date"].max()]
         rate_text = alt.Chart(rate_last).mark_text(dx=8, align="left", fontSize=12, fontWeight="bold").encode(
@@ -288,13 +288,13 @@ def render_pickup_overview(data: dict[str, pd.DataFrame]) -> None:
     by_region["label"] = by_region["pickup_count"].map(lambda value: f"{value:,.0f}")
     by_region = by_region.sort_values("pickup_count", ascending=False)
     chart = alt.Chart(by_region).mark_bar().encode(
-        y=alt.Y("region:N", title="大区", sort="-x"),
-        x=alt.X("pickup_count:Q", title="自提货量"),
-        color=alt.Color("region:N", title="大区", legend=None),
+        y=alt.Y("region:N", title="Region", sort="-x"),
+        x=alt.X("pickup_count:Q", title="Self-pickup volume"),
+        color=alt.Color("region:N", title="Region", legend=None),
         tooltip=[
-            alt.Tooltip("region:N", title="大区"),
-            alt.Tooltip("pickup_count:Q", title="自提货量", format=",.0f"),
-            alt.Tooltip("share:Q", title="占比", format=".2%"),
+            alt.Tooltip("region:N", title="Region"),
+            alt.Tooltip("pickup_count:Q", title="Self-pickup volume", format=",.0f"),
+            alt.Tooltip("share:Q", title="Share", format=".2%"),
         ],
     )
     text = alt.Chart(by_region).mark_text(dx=5, align="left", baseline="middle", fontSize=12, fontWeight="bold").encode(
@@ -308,11 +308,11 @@ def render_pickup_overview(data: dict[str, pd.DataFrame]) -> None:
     display = latest_region.sort_values("pickup_count", ascending=False)[[
         "region", "warehouse", "pickup_count", "share_of_total_pickup", "share_of_total_orders"
     ]].rename(columns={
-        "region": "大区",
-        "warehouse": "仓库",
-        "pickup_count": "自提货量",
-        "share_of_total_pickup": "自提内占比",
-        "share_of_total_orders": "总货量占比",
+        "region": "Region",
+        "warehouse": "Warehouse",
+        "pickup_count": "Self-pickup volume",
+        "share_of_total_pickup": "Share within self-pickup",
+        "share_of_total_orders": "Share of total orders",
     })
     st.dataframe(display, width="stretch", hide_index=True)
 
@@ -323,7 +323,7 @@ def merchant_rank_frame(frame: pd.DataFrame, latest_only: bool, selected_region:
     data = frame.copy()
     if latest_only:
         data = latest_date_filter(data, data["report_date"].max())
-    if selected_region and selected_region != "全部":
+    if selected_region and selected_region != "All":
         data = data[data["region"] == selected_region]
     grouped = data.groupby(["merchant_name", "merchant_id"], as_index=False).agg(
         order_count=("order_count", "sum"),
@@ -351,7 +351,7 @@ def merchant_history_frame(frame: pd.DataFrame, merchant_id: str, selected_regio
     if frame.empty:
         return frame
     scope = frame.copy()
-    if selected_region and selected_region != "全部" and "region" in scope.columns:
+    if selected_region and selected_region != "All" and "region" in scope.columns:
         scope = scope[scope["region"] == selected_region]
     daily_total = scope.groupby("report_date", as_index=False).agg(scope_orders=("order_count", "sum"))
     merchant = scope[scope["merchant_id"].astype(str) == str(merchant_id)].groupby("report_date", as_index=False).agg(
@@ -368,13 +368,13 @@ def merchant_history_frame(frame: pd.DataFrame, merchant_id: str, selected_regio
 
 def merchant_rank_chart(rank: pd.DataFrame, height: int = 360) -> alt.Chart:
     chart = alt.Chart(rank).mark_bar().encode(
-        y=alt.Y("merchant_name:N", title="商家", sort="-x"),
-        x=alt.X("order_count:Q", title="单量"),
+        y=alt.Y("merchant_name:N", title="Merchant", sort="-x"),
+        x=alt.X("order_count:Q", title="Order volume"),
         tooltip=[
-            alt.Tooltip("merchant_name:N", title="商家"),
+            alt.Tooltip("merchant_name:N", title="Merchant"),
             alt.Tooltip("merchant_id:N", title="Merchant ID"),
-            alt.Tooltip("order_count:Q", title="单量", format=",.0f"),
-            alt.Tooltip("share:Q", title="占比", format=".2%"),
+            alt.Tooltip("order_count:Q", title="Order volume", format=",.0f"),
+            alt.Tooltip("share:Q", title="Share", format=".2%"),
         ],
     )
     text = alt.Chart(rank).mark_text(dx=4, align="left", baseline="middle", fontSize=11, fontWeight="bold").encode(
@@ -388,12 +388,12 @@ def merchant_rank_chart(rank: pd.DataFrame, height: int = 360) -> alt.Chart:
 
 def merchant_trend_charts(history: pd.DataFrame, height: int = 250) -> tuple[alt.Chart, alt.Chart]:
     share_line = alt.Chart(history).mark_line(point=True, color="#2563eb").encode(
-        x=alt.X("report_date:T", title="日期"),
-        y=alt.Y("share:Q", title="占比", axis=alt.Axis(format="%")),
+        x=alt.X("report_date:T", title="Date"),
+        y=alt.Y("share:Q", title="Share", axis=alt.Axis(format="%")),
         tooltip=[
-            alt.Tooltip("date_label:N", title="日期"),
-            alt.Tooltip("order_count:Q", title="单量", format=",.0f"),
-            alt.Tooltip("share_label:N", title="占比"),
+            alt.Tooltip("date_label:N", title="Date"),
+            alt.Tooltip("order_count:Q", title="Order volume", format=",.0f"),
+            alt.Tooltip("share_label:N", title="Share"),
         ],
     )
     share_text = alt.Chart(history).mark_text(dy=-12, fontSize=11, fontWeight="bold", color="#2563eb").encode(
@@ -402,11 +402,11 @@ def merchant_trend_charts(history: pd.DataFrame, height: int = 250) -> tuple[alt
         text=alt.Text("share_label:N"),
     )
     order_bar = alt.Chart(history).mark_bar(color="#7c3aed").encode(
-        x=alt.X("date_label:N", title="日期", sort=None),
-        y=alt.Y("order_count:Q", title="单量"),
+        x=alt.X("date_label:N", title="Date", sort=None),
+        y=alt.Y("order_count:Q", title="Order volume"),
         tooltip=[
-            alt.Tooltip("date_label:N", title="日期"),
-            alt.Tooltip("order_label:N", title="单量"),
+            alt.Tooltip("date_label:N", title="Date"),
+            alt.Tooltip("order_label:N", title="Order volume"),
         ],
     )
     return base_chart_theme(share_line + share_text, height), base_chart_theme(order_bar, height)
@@ -418,15 +418,15 @@ def render_merchant_dashboard(data: dict[str, pd.DataFrame]) -> None:
     pickup_merchant = data.get("self_pickup_merchant", data.get("main_self_pickup_merchant", pd.DataFrame()))
 
     if atl.empty and region.empty and pickup_merchant.empty:
-        st.info("商家数据不足。")
+        st.info("Not enough merchant data.")
         return
 
     control_left, control_right = st.columns([1, 2])
     with control_left:
-        top_n = st.slider("图表显示 Top N 商家", min_value=5, max_value=100, value=20, step=5)
+        top_n = st.slider("Top N merchants to show", min_value=5, max_value=100, value=20, step=5)
     with control_right:
-        regions = ["全部"] + sorted(region["region"].dropna().unique().tolist()) if not region.empty else ["全部"]
-        selected_region = st.selectbox("大区范围", regions)
+        regions = ["All"] + sorted(region["region"].dropna().unique().tolist()) if not region.empty else ["All"]
+        selected_region = st.selectbox("Region scope", regions)
 
     top_atl = merchant_rank_frame(atl, True).head(top_n) if not atl.empty else pd.DataFrame()
     top_region = merchant_rank_frame(region, True, selected_region).head(top_n) if not region.empty else pd.DataFrame()
@@ -435,47 +435,47 @@ def render_merchant_dashboard(data: dict[str, pd.DataFrame]) -> None:
     if not top_region.empty:
         top_region["label"] = top_region["order_count"].map(lambda value: f"{value:,.0f}")
 
-    st.subheader("最新商家排行")
+    st.subheader("Latest merchant ranking")
     rank_left, rank_right = st.columns(2)
     with rank_left:
-        st.markdown("**ATL 商家**")
+        st.markdown("**ATL merchants**")
         if not top_atl.empty:
             st.altair_chart(merchant_rank_chart(top_atl), width="stretch")
         else:
-            st.info("ATL 商家数据不足。")
+            st.info("ATL Not enough merchant data.")
     with rank_right:
-        st.markdown("**大区**")
+        st.markdown("**Region**")
         if not top_region.empty:
             st.altair_chart(merchant_rank_chart(top_region), width="stretch")
         else:
-            st.info("大区数据不足。")
+            st.info("Not enough regional data.")
 
-    st.subheader("商家历史趋势")
+    st.subheader("Merchant history trend")
     trend_left, trend_right = st.columns(2)
     with trend_left:
         atl_options = merchant_option_labels(top_atl)
         if not atl_options.empty:
-            atl_label = st.selectbox("ATL 商家", atl_options["label"].tolist())
+            atl_label = st.selectbox("ATL merchants", atl_options["label"].tolist())
             atl_history = merchant_history_frame(atl, selected_merchant_id(atl_options, atl_label))
             atl_share_chart, atl_order_chart = merchant_trend_charts(atl_history)
             st.altair_chart(atl_share_chart, width="stretch")
             st.altair_chart(atl_order_chart, width="stretch")
         else:
-            st.info("没有可选的 ATL 商家。")
+            st.info("No ATL merchant options.")
 
     with trend_right:
         region_options = merchant_option_labels(top_region)
         if not region_options.empty:
-            region_label = st.selectbox("大区", region_options["label"].tolist())
+            region_label = st.selectbox("Region", region_options["label"].tolist())
             region_history = merchant_history_frame(region, selected_merchant_id(region_options, region_label), selected_region)
             region_share_chart, region_order_chart = merchant_trend_charts(region_history)
             st.altair_chart(region_share_chart, width="stretch")
             st.altair_chart(region_order_chart, width="stretch")
         else:
-            st.info("没有可选的大区。")
+            st.info("No region options.")
 
     if not pickup_merchant.empty:
-        st.subheader("具体商家 ATL 本地趋势")
+        st.subheader("Selected merchant ATL local trend")
         latest = latest_date_filter(pickup_merchant, pickup_merchant["report_date"].max())
         latest = latest.sort_values("atl_local_190_199", ascending=False)
         merchant_options = (
@@ -484,7 +484,7 @@ def render_merchant_dashboard(data: dict[str, pd.DataFrame]) -> None:
             .assign(label=lambda df: df["merchant_name"].astype(str) + " (" + df["merchant_id"].astype(str) + ")")
         )
 
-        selected_label = st.selectbox("选择商家查看趋势", merchant_options["label"].tolist())
+        selected_label = st.selectbox("Select merchant to view trend", merchant_options["label"].tolist())
         selected_merchant = merchant_options.loc[merchant_options["label"] == selected_label].iloc[0]
         merchant_history = pickup_merchant[
             pickup_merchant["merchant_id"].astype(str) == str(selected_merchant["merchant_id"])
@@ -495,13 +495,13 @@ def render_merchant_dashboard(data: dict[str, pd.DataFrame]) -> None:
         trend_col, volume_col = st.columns(2)
         with trend_col:
             share_line = alt.Chart(merchant_history).mark_line(point=True, color="#0f766e").encode(
-                x=alt.X("report_date:T", title="日期"),
-                y=alt.Y("atl_local_share:Q", title="本地占比", axis=alt.Axis(format="%")),
+                x=alt.X("report_date:T", title="Date"),
+                y=alt.Y("atl_local_share:Q", title="Local share", axis=alt.Axis(format="%")),
                 tooltip=[
-                    alt.Tooltip("date_label:N", title="日期"),
-                    alt.Tooltip("atl_local_190_199:Q", title="ATL 本地", format=",.0f"),
-                    alt.Tooltip("atl_total_190_199:Q", title="ATL 总量", format=",.0f"),
-                    alt.Tooltip("share_label:N", title="本地占比"),
+                    alt.Tooltip("date_label:N", title="Date"),
+                    alt.Tooltip("atl_local_190_199:Q", title="ATL local", format=",.0f"),
+                    alt.Tooltip("atl_total_190_199:Q", title="ATL total", format=",.0f"),
+                    alt.Tooltip("share_label:N", title="Local share"),
                 ],
             )
             share_text = alt.Chart(merchant_history).mark_text(dy=-12, fontSize=11, fontWeight="bold", color="#0f766e").encode(
@@ -519,17 +519,17 @@ def render_merchant_dashboard(data: dict[str, pd.DataFrame]) -> None:
                 value_name="orders",
             )
             volume["type"] = volume["type"].replace({
-                "atl_local_190_199": "ATL 本地",
-                "atl_total_190_199": "ATL 总量",
+                "atl_local_190_199": "ATL local",
+                "atl_total_190_199": "ATL total",
             })
             volume_chart = alt.Chart(volume).mark_bar().encode(
-                x=alt.X("date_label:N", title="日期", sort=None),
-                y=alt.Y("orders:Q", title="单量"),
-                color=alt.Color("type:N", title="类型"),
+                x=alt.X("date_label:N", title="Date", sort=None),
+                y=alt.Y("orders:Q", title="Order volume"),
+                color=alt.Color("type:N", title="Type"),
                 tooltip=[
-                    alt.Tooltip("date_label:N", title="日期"),
-                    alt.Tooltip("type:N", title="类型"),
-                    alt.Tooltip("orders:Q", title="单量", format=",.0f"),
+                    alt.Tooltip("date_label:N", title="Date"),
+                    alt.Tooltip("type:N", title="Type"),
+                    alt.Tooltip("orders:Q", title="Order volume", format=",.0f"),
                 ],
             )
             st.altair_chart(base_chart_theme(volume_chart, 300), width="stretch")
@@ -539,12 +539,12 @@ def render_merchant_dashboard(data: dict[str, pd.DataFrame]) -> None:
                 "date_label", "merchant_name", "merchant_id",
                 "atl_local_190_199", "atl_total_190_199", "atl_local_share",
             ]].rename(columns={
-                "date_label": "日期",
-                "merchant_name": "商家",
+                "date_label": "Date",
+                "merchant_name": "Merchant",
                 "merchant_id": "Merchant ID",
-                "atl_local_190_199": "ATL 本地",
-                "atl_total_190_199": "ATL 总量",
-                "atl_local_share": "本地占比",
+                "atl_local_190_199": "ATL local",
+                "atl_total_190_199": "ATL total",
+                "atl_local_share": "Local share",
             }),
             width="stretch",
             hide_index=True,
@@ -555,7 +555,7 @@ def render_forecast(model_data: dict[str, pd.DataFrame]) -> None:
     future = model_data.get("future", pd.DataFrame())
     region = model_data.get("future_region", pd.DataFrame())
     if future.empty:
-        st.info("还没有 forecast 输出，先在左侧运行每日更新。")
+        st.info("No forecast output yet. Run the daily update in the sidebar first.")
         return
 
     future = future.copy()
@@ -569,7 +569,7 @@ def render_forecast(model_data: dict[str, pd.DataFrame]) -> None:
             total,
             "date_label",
             "predicted_pickup_count",
-            "预测自提货量",
+            "Predicted self-pickup volume",
             "label",
             height=280,
         )
@@ -582,22 +582,22 @@ def render_forecast(model_data: dict[str, pd.DataFrame]) -> None:
         region = region[region["region"] != "TOTAL"]
         region["label"] = region["predicted_pickup_count"].map(lambda value: f"{value:,.0f}")
 
-        st.subheader("大区预测")
+        st.subheader("Regional forecast")
         selected_date = st.selectbox(
-            "选择日期查看大区预测",
+            "Select date for regional forecast",
             region["date_label"].drop_duplicates().tolist(),
             index=0,
         )
         one_day = region[region["date_label"] == selected_date].sort_values("predicted_pickup_count", ascending=False).copy()
         chart = alt.Chart(one_day).mark_bar().encode(
-            y=alt.Y("region:N", title="大区", sort="-x"),
-            x=alt.X("predicted_pickup_count:Q", title="预测自提货量"),
-            color=alt.Color("region:N", title="大区", legend=None),
+            y=alt.Y("region:N", title="Region", sort="-x"),
+            x=alt.X("predicted_pickup_count:Q", title="Predicted self-pickup volume"),
+            color=alt.Color("region:N", title="Region", legend=None),
             tooltip=[
-                alt.Tooltip("date_label:N", title="日期"),
-                alt.Tooltip("region:N", title="大区"),
-                alt.Tooltip("predicted_pickup_count:Q", title="预测自提货量", format=",.0f"),
-                alt.Tooltip("share_of_daily_total:Q", title="占比", format=".2%"),
+                alt.Tooltip("date_label:N", title="Date"),
+                alt.Tooltip("region:N", title="Region"),
+                alt.Tooltip("predicted_pickup_count:Q", title="Predicted self-pickup volume", format=",.0f"),
+                alt.Tooltip("share_of_daily_total:Q", title="Share", format=".2%"),
             ],
         )
         text = alt.Chart(one_day).mark_text(dx=5, align="left", baseline="middle", fontSize=12, fontWeight="bold").encode(
@@ -611,14 +611,14 @@ def render_forecast(model_data: dict[str, pd.DataFrame]) -> None:
         heatmap_data = region.copy()
         heatmap_data["share_label"] = heatmap_data["share_of_daily_total"].map(lambda value: f"{value * 100:.1f}%")
         heatmap = alt.Chart(heatmap_data).mark_rect().encode(
-            x=alt.X("date_label:N", title="日期", sort=None),
-            y=alt.Y("region:N", title="大区"),
-            color=alt.Color("predicted_pickup_count:Q", title="预测量", scale=alt.Scale(scheme="blues")),
+            x=alt.X("date_label:N", title="Date", sort=None),
+            y=alt.Y("region:N", title="Region"),
+            color=alt.Color("predicted_pickup_count:Q", title="Predicted volume", scale=alt.Scale(scheme="blues")),
             tooltip=[
-                alt.Tooltip("date_label:N", title="日期"),
-                alt.Tooltip("region:N", title="大区"),
-                alt.Tooltip("predicted_pickup_count:Q", title="预测量", format=",.0f"),
-                alt.Tooltip("share_label:N", title="占比"),
+                alt.Tooltip("date_label:N", title="Date"),
+                alt.Tooltip("region:N", title="Region"),
+                alt.Tooltip("predicted_pickup_count:Q", title="Predicted volume", format=",.0f"),
+                alt.Tooltip("share_label:N", title="Share"),
             ],
         )
         heat_text = alt.Chart(heatmap_data).mark_text(fontSize=10, fontWeight="bold").encode(
@@ -634,7 +634,7 @@ def render_forecast(model_data: dict[str, pd.DataFrame]) -> None:
 
     comparison = model_data.get("model_comparison", pd.DataFrame())
     if not comparison.empty:
-        st.subheader("模型对比")
+        st.subheader("Model comparison")
         display = comparison.copy()
         for col in ["wmape", "mape"]:
             if col in display.columns:
@@ -646,9 +646,9 @@ def render_status(data: dict[str, pd.DataFrame], model_data: dict[str, pd.DataFr
     rows = []
     for path in [MAIN_WORKBOOK, MERCHANT_WORKBOOK]:
         rows.append({
-            "文件": path.name,
-            "存在": "是" if path.exists() else "否",
-            "更新时间": pd.to_datetime(file_mtime(path), unit="s").strftime("%Y-%m-%d %H:%M:%S") if path.exists() else "-",
+            "File": path.name,
+            "Exists": "Yes" if path.exists() else "No",
+            "Updated at": pd.to_datetime(file_mtime(path), unit="s").strftime("%Y-%m-%d %H:%M:%S") if path.exists() else "-",
         })
     for path in [
         MODEL_OUTPUT_DIR / "next_7_day_forecast.csv",
@@ -657,20 +657,20 @@ def render_status(data: dict[str, pd.DataFrame], model_data: dict[str, pd.DataFr
         MODEL_OUTPUT_DIR / "total_pickup_metrics.csv",
     ]:
         rows.append({
-            "文件": path.name,
-            "存在": "是" if path.exists() else "否",
-            "更新时间": pd.to_datetime(file_mtime(path), unit="s").strftime("%Y-%m-%d %H:%M:%S") if path.exists() else "-",
+            "File": path.name,
+            "Exists": "Yes" if path.exists() else "No",
+            "Updated at": pd.to_datetime(file_mtime(path), unit="s").strftime("%Y-%m-%d %H:%M:%S") if path.exists() else "-",
         })
     st.dataframe(rows, width="stretch", hide_index=True)
 
-    st.subheader("已载入数据行数")
-    counts = [{"数据表": key, "行数": len(frame)} for key, frame in {**data, **model_data}.items()]
+    st.subheader("Loaded row counts")
+    counts = [{"Table": key, "Rows": len(frame)} for key, frame in {**data, **model_data}.items()]
     st.dataframe(counts, width="stretch", hide_index=True)
 
 
 def main() -> None:
-    st.set_page_config(page_title="自提货 & 商家占比 Dashboard", layout="wide")
-    st.title("自提货 & 商家占比 Dashboard")
+    st.set_page_config(page_title="Self-Pickup & Merchant Share Dashboard", layout="wide")
+    st.title("Self-Pickup & Merchant Share Dashboard")
 
     model_paths = [
         MODEL_OUTPUT_DIR / "next_7_day_forecast.csv",
@@ -683,30 +683,30 @@ def main() -> None:
     model_data = read_model_outputs(tuple(file_mtime(path) for path in model_paths))
 
     with st.sidebar:
-        st.header("更新")
+        st.header("Update")
         raw_file = latest_raw_file()
-        st.write("识别到的最新原始文件")
-        st.code(str(raw_file) if raw_file else "没有找到")
-        if st.button("运行每日更新", type="primary", width="stretch", disabled=raw_file is None):
-            with st.spinner("正在清洗 Excel、写入整理文件并刷新 forecast..."):
+        st.write("Detected latest raw file")
+        st.code(str(raw_file) if raw_file else "Not found")
+        if st.button("Run daily update", type="primary", width="stretch", disabled=raw_file is None):
+            with st.spinner("Cleaning Excel, updating workbooks, and refreshing forecast..."):
                 try:
                     st.session_state["daily_update_log"] = run_daily_update(raw_file)
-                    st.success("更新完成")
+                    st.success("Update complete")
                     st.rerun()
                 except Exception as exc:
-                    st.error(f"更新失败: {exc}")
+                    st.error(f"Update failed: {exc}")
                     st.code(traceback.format_exc())
-        if st.button("只刷新页面数据", width="stretch"):
+        if st.button("Refresh page data only", width="stretch"):
             read_workbooks.clear()
             read_model_outputs.clear()
             st.rerun()
 
         st.divider()
-        st.caption("数据缓存跟随文件更新时间变化。Excel 或 forecast CSV 被更新后，刷新页面就会读取新数据。")
+        st.caption("Data cache follows file modification times. Refresh the page after Excel or forecast CSV files are updated.")
 
     render_top_metrics(data, model_data)
 
-    tab1, tab2, tab3, tab4, tab5 = st.tabs(["自提货总览", "商家占比", "未来预测", "数据状态", "运行日志"])
+    tab1, tab2, tab3, tab4, tab5 = st.tabs(["Self-pickup overview", "Merchant share", "Forecast", "Data status", "Run log"])
     with tab1:
         render_pickup_overview(data)
     with tab2:
@@ -717,7 +717,7 @@ def main() -> None:
         render_status(data, model_data)
     with tab5:
         log = st.session_state.get("daily_update_log", "")
-        st.code(log or "还没有在这个页面运行过每日更新。", language="text")
+        st.code(log or "No daily update has been run on this page yet.", language="text")
 
 
 if __name__ == "__main__":

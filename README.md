@@ -8,8 +8,8 @@ The included Excel workbooks are anonymized demo data. Merchant names, merchant 
 
 - `app_pickup_workflow.py`: daily operations console for refreshing cleaned workbooks, running the forecast, and reviewing model validation.
 - `app_unified_pickup_dashboard.py`: dashboard for self-pickup trends, merchant mix, regional views, and 7-day forecast output.
-- `forcast.py`: feature engineering, Ridge regression backtesting, forecast generation, and forecast snapshot tracking.
-- `Pick up.py`: Excel cleaning pipeline used by the operations console.
+- `forecast.py`: feature engineering, Ridge regression backtesting, forecast generation, and forecast snapshot tracking.
+- `pickup_cleaning.py`: Excel cleaning pipeline used by the operations console.
 
 ## Run Locally
 
@@ -22,15 +22,15 @@ python3 -m streamlit run app_unified_pickup_dashboard.py --server.port 8503
 On macOS, you can also double-click:
 
 ```text
-启动所有页面.command
+start_all_pages.command
 ```
 
 ## Demo Data
 
 Included demo workbooks:
 
-- `整理后_自提货与商家占比.xlsx`
-- `商家占比_整理结果.xlsx`
+- `cleaned_pickup_merchant_share.xlsx`
+- `merchant_share_cleaned.xlsx`
 
 Included demo model outputs:
 
